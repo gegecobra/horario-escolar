@@ -47,3 +47,10 @@ Acesso de teste: `coordenacao@escola.com`, senha `123456`. **Troque a senha (ou 
 10. **Configurações**: nome da escola, dias de aula, duração da aula e a regra de carga:
    - *Particular*: avisa quando passa do limite de aulas do professor.
    - *Pública*: também avisa quando as aulas passam de 2/3 da jornada (Lei 11.738/2008, Lei do Piso).
+
+## Publicar no Vercel (além do Render)
+
+- Importar o repositório no Vercel: ele reconhece o Express sozinho (sem comando de build). O `server.js` exporta o app; a pasta `public/` é servida pelo CDN do Vercel.
+- Variável de ambiente `DATABASE_URL`: a mesma do Render, de preferência com a porta **6543** (pooler em modo transação do Supabase, indicado para funções).
+- `vercel.json` agenda um toque diário em `/api/saude` (consulta leve, sem dados) para o Supabase grátis não pausar por falta de uso.
+- Se o banco estiver pausado, a API responde 503 com uma mensagem clara.

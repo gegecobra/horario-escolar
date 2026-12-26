@@ -12,6 +12,18 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '200kb' }));
 app.use(express.static(path.join(import.meta.dirname, 'public')));
 
+// No Vercel não há "subir o servidor": o banco é preparado no primeiro pedido de cada instância.
+let bancoPronto = null;
+if (process.env.VERCEL) {
+  app.use('/api', (req, res, next) => {
+    bancoPronto ||= iniciarBanco().catch((e) => { bancoPronto = null; throw e; });
+    bancoPronto.then(() => next(), (e) => {
+      console.error('Banco indisponível:', e.message);
+      erro(res, 503, 'O banco de dados não respondeu. Se ele estiver pausado, reative no Supabase e tente de novo.');
+    });
+  });
+}
+
 const DIAS_SESSAO = 30;
 
 // Limite de tentativas de login: 8 erros → espera 15 min
@@ -51,6 +63,13 @@ const rota = (fn) => async (req, res, next) => { try { await fn(req, res, next);
 const escolasDoUsuario = (uid) => db.all(
   `SELECT c.id, c.escola AS nome FROM hor_usuario_escola ue JOIN hor_config c ON c.id = ue.escola_id
    WHERE ue.usuario_id = ? ORDER BY lower(c.escola), c.id`, uid);
+
+// Toque diário (agendado no vercel.json): uma consulta leve para o Supabase grátis não pausar.
+// Não devolve nenhum dado.
+app.get('/api/saude', rota(async (req, res) => {
+  await db.get('SELECT 1 AS ok');
+  res.set('Cache-Control', 'no-store').json({ ok: true });
+}));
 
 // ---------- Autenticação ----------
 app.post('/api/login', rota(async (req, res) => {
@@ -409,7 +428,13 @@ app.delete('/api/turmas/:id/aulas', rota(async (req, res) => {
 
 app.use('/api', (req, res) => erro(res, 404, 'Rota não encontrada'));
 
-const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '0.0.0.0';
-await iniciarBanco();
-app.listen(PORT, HOST, () => console.log(`Fonsário rodando em http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+// No Vercel o app vira uma função (export default) e a pasta public/ é servida pelo CDN deles.
+// No Render e no computador, o próprio servidor escuta numa porta.
+if (!process.env.VERCEL) {
+  const PORT = Number(process.env.PORT || 3000);
+  const HOST = process.env.HOST || '0.0.0.0';
+  await iniciarBanco();
+  app.listen(PORT, HOST, () => console.log(`Fonsário rodando em http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`));
+}
+
+export default app;
