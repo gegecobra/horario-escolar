@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import path from 'node:path';
+import fs from 'node:fs';
 import { db, hashPassword, verifyPassword, transacao, iniciarBanco } from './db.js';
 
 const app = express();
@@ -10,6 +11,9 @@ app.use((req, res, next) => {
   next();
 });
 app.use(express.json({ limit: '200kb' }));
+// A tela inicial fica em paginas/ (e não em public/) porque na Vercel a raiz "/" passa pelo servidor
+const INDEX = fs.readFileSync(new URL('./paginas/index.html', import.meta.url), 'utf8');
+app.get(['/', '/index.html'], (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(INDEX));
 app.use(express.static(path.join(import.meta.dirname, 'public')));
 
 // No Vercel não há "subir o servidor": o banco é preparado no primeiro pedido de cada instância.

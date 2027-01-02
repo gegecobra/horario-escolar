@@ -31,7 +31,7 @@ function criarHelpers(exec) {
     get: async (sql, ...p) => (await exec(converter(sql), p)).rows[0],
     run: async (sql, ...p) => {
       const r = await exec(converter(sql), p);
-      return { changes: r.rowCount, id: r.rows[0]?.id };
+      return { changes: r.rowCount, id: r.rows?.[0]?.id };
     },
   };
 }
@@ -260,8 +260,24 @@ async function popularExemplo() {
   console.log('Banco vazio: dados de exemplo criados.');
 }
 
+// A preparação roda uma vez por versão do esquema, e uma instância por vez: na Vercel várias
+// instâncias podem nascer juntas, e mexer nas tabelas ao mesmo tempo faz uma travar a outra.
+const VERSAO_ESQUEMA = crypto.createHash('sha1').update(ESQUEMA).digest('hex');
+async function esquemaEmDia(q) {
+  const { existe } = await q.get(`SELECT to_regclass('public.hor_esquema') IS NOT NULL AS existe`);
+  return existe && Boolean(await q.get('SELECT 1 FROM hor_esquema WHERE versao = ?', VERSAO_ESQUEMA));
+}
+
 export async function iniciarBanco() {
-  await pool.query(ESQUEMA);
+  if (await esquemaEmDia(db)) return;
+  await transacao(async (q) => {
+    await q.run('SELECT pg_advisory_xact_lock(7202)');
+    if (await esquemaEmDia(q)) return;
+    await q.run(ESQUEMA);
+    await q.run('CREATE TABLE IF NOT EXISTS hor_esquema (versao text PRIMARY KEY, aplicado_em timestamptz NOT NULL DEFAULT now())');
+    await q.run('ALTER TABLE hor_esquema ENABLE ROW LEVEL SECURITY');
+    await q.run('INSERT INTO hor_esquema (versao) VALUES (?) ON CONFLICT DO NOTHING', VERSAO_ESQUEMA);
+  });
   const { total } = await db.get('SELECT COUNT(*)::int AS total FROM hor_usuarios');
   if (total === 0) await popularExemplo();
 }
