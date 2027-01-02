@@ -20,6 +20,9 @@ const pool = new pg.Pool({
   max: Number(process.env.PG_POOL_MAX || 5),
 });
 
+// Conexão parada que o banco encerra não pode derrubar o app
+pool.on('error', (e) => console.error('Conexão com o banco encerrada:', e.message));
+
 // As queries usam "?" como parâmetro; aqui viram $1, $2... do Postgres
 const converter = (sql) => { let i = 0; return sql.replace(/\?/g, () => '$' + ++i); };
 function criarHelpers(exec) {
